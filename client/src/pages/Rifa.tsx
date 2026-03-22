@@ -1,36 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import '../styles/rifa.css';
 
 // ══ CONFIG ══
 const LOGIN_USER = 'isabele';
 const LOGIN_PASS = 'pablo123';
-const ADMIN_CPFS = ['12345678901']; // Example CPF
+const ADMIN_CPFS = ['12345678901'];
 const PRICE = 50;
 const PIX_CODE = '00020126580014br.gov.bcb.pix0136xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx5204000053039865802BR5913ISABELE SILVA6009SAO PAULO62410503***63041D3D';
-const WA_NUM = '5511999999999'; // WhatsApp number with country code
+const WA_NUM = '5511999999999';
 
 interface RifaEntry {
   name: string;
   status: 'pending' | 'confirmed';
-}
-
-interface PaymentRecord {
-  id: string;
-  name: string;
-  nums: number[];
-  type: 'pix' | 'parcel';
-  parcels: number;
-  total: number;
-  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
-  installments?: Installment[];
-  ts: string;
-}
-
-interface Installment {
-  num: number;
-  value: number;
-  status: 'pending' | 'approved' | 'rejected';
-  paidAt: string | null;
 }
 
 export default function Rifa() {
@@ -38,40 +19,21 @@ export default function Rifa() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [data, setData] = useState<Record<number, RifaEntry>>({});
   const [selected, setSelected] = useState<number[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [payMode, setPayMode] = useState<'pix' | 'parcel'>('pix');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterValue, setFilterValue] = useState('all');
-  const [pendingReserveNums, setPendingReserveNums] = useState<number[]>([]);
-  const [pendingReserveName, setPendingReserveName] = useState('');
-  const [payTabFilter, setPayTabFilter] = useState('pending');
-  const [showModal, setShowModal] = useState(false);
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [showRejectModal, setShowRejectModal] = useState(false);
-  const [rejectTitle, setRejectTitle] = useState('');
-  const [rejectMsg, setRejectMsg] = useState('');
-  const [rejectCallback, setRejectCallback] = useState<(() => void) | null>(null);
-  const [successMsg, setSuccessMsg] = useState('');
-  const [winNum, setWinNum] = useState('—');
-  const [winName, setWinName] = useState('');
-  const [showResult, setShowResult] = useState(false);
-  const [drawBtnDisabled, setDrawBtnDisabled] = useState(false);
-  const [nameInput, setNameInput] = useState('');
-  const [parcelQty, setParcelQty] = useState(1);
   const [stats, setStats] = useState({ confirmed: 0, pending: 0, free: 500 });
+  const userInputRef = useRef<HTMLInputElement>(null);
+  const passInputRef = useRef<HTMLInputElement>(null);
 
   // Load data from localStorage
   useEffect(() => {
     const saved = localStorage.getItem('rifaData');
-    const savedPayments = localStorage.getItem('rifaPayments');
     if (saved) setData(JSON.parse(saved));
-    if (savedPayments) setPayments(JSON.parse(savedPayments));
   }, []);
 
   // Save data to localStorage
-  const save = () => {
-    localStorage.setItem('rifaData', JSON.stringify(data));
-    localStorage.setItem('rifaPayments', JSON.stringify(payments));
+  const save = (newData: Record<number, RifaEntry>) => {
+    localStorage.setItem('rifaData', JSON.stringify(newData));
   };
 
   // Update stats
@@ -83,13 +45,14 @@ export default function Rifa() {
 
   // Login handler
   const doLogin = () => {
-    const user = (document.getElementById('loginUser') as HTMLInputElement)?.value.trim().toLowerCase();
-    const pass = (document.getElementById('loginPass') as HTMLInputElement)?.value;
+    const user = userInputRef.current?.value.trim().toLowerCase() || '';
+    const pass = passInputRef.current?.value || '';
+    
     if (user === LOGIN_USER && pass === LOGIN_PASS) {
       setIsLoggedIn(true);
     } else {
       alert('Usuário ou senha incorretos.');
-      (document.getElementById('loginPass') as HTMLInputElement).value = '';
+      if (passInputRef.current) passInputRef.current.value = '';
     }
   };
 
@@ -115,119 +78,10 @@ export default function Rifa() {
     setSelected([]);
   };
 
-  // Open modal
-  const openModal = () => {
-    if (!selected.length) return;
-    setPayMode('pix');
-    setPendingReserveNums([]);
-    setPendingReserveName('');
-    setNameInput('');
-    setShowModal(true);
-  };
-
-  // Close modal
-  const closeModal = () => {
-    setShowModal(false);
-  };
-
-  // Format currency
-  const fmt = (v: number) => v.toFixed(2).replace('.', ',');
-
-  // Confirm reserve
-  const confirmReserve = () => {
-    if (!nameInput.trim()) return;
-    const name = nameInput.trim();
-    const nums = [...selected];
-    const conflict = nums.filter(n => data[n]);
-    if (conflict.length) {
-      alert('Os números ' + conflict.join(', ') + ' já foram reservados. Escolha outros.');
-      return;
-    }
-
-    const qty = nums.length;
-    const total = qty * PRICE;
-
-    if (payMode === 'pix') {
-      const newData = { ...data };
-      nums.forEach(n => {
-        newData[n] = { name, status: 'pending' };
-      });
-      setData(newData);
-      setPendingReserveNums(nums);
-      setPendingReserveName(name);
-
-      const payRecord: PaymentRecord = {
-        id: Date.now().toString(),
-        name,
-        nums,
-        type: 'pix',
-        parcels: 1,
-        total,
-        status: 'pending',
-        ts: new Date().toLocaleString('pt-BR'),
-      };
-      setPayments(prev => [...prev, payRecord]);
-      setSelected([]);
-      save();
-    } else {
-      const newData = { ...data };
-      nums.forEach(n => {
-        newData[n] = { name, status: 'pending' };
-      });
-      setData(newData);
-
-      const p = parcelQty || 1;
-      const installments: Installment[] = Array.from({ length: p }, (_, i) => ({
-        num: i + 1,
-        value: total / p,
-        status: 'pending',
-        paidAt: null,
-      }));
-
-      const payRecord: PaymentRecord = {
-        id: Date.now().toString(),
-        name,
-        nums,
-        type: 'parcel',
-        parcels: p,
-        total,
-        installments,
-        status: 'pending',
-        ts: new Date().toLocaleString('pt-BR'),
-      };
-      setPayments(prev => [...prev, payRecord]);
-      setSelected([]);
-      save();
-
-      const msg =
-        `🎊 *Rifa do Casamento — Parcelamento*\n\n` +
-        `👤 *Nome:* ${name}\n` +
-        `🎯 *Números:* ${nums.join(', ')}\n` +
-        `🔢 *Qtd:* ${qty} número${qty > 1 ? 's' : ''}\n` +
-        `💰 *Total:* R$ ${fmt(total)}\n` +
-        `💳 *Parcelas:* ${p}x de R$ ${fmt(total / p)}\n` +
-        `📅 *Data:* ${new Date().toLocaleString('pt-BR')}`;
-      window.open(`https://wa.me/${WA_NUM}?text=${encodeURIComponent(msg)}`, '_blank');
-
-      closeModal();
-      showSuccess(name, nums, `Seus números estão <strong>reservados</strong> aguardando combinação do pagamento. O organizador entrará em contato pelo WhatsApp!`);
-    }
-  };
-
-  // Show success
-  const showSuccess = (name: string, nums: number[], payInfo: string) => {
-    const qty = nums.length;
-    setSuccessMsg(
-      `<strong>${name}</strong>, você reservou ` +
-      (qty > 1 ? `os números <strong>${nums.join(', ')}</strong>` : `o número <strong>${nums[0]}</strong>`) +
-      `!<br><br>${payInfo}`
-    );
-    setShowSuccessModal(true);
-  };
-
   // Admin login
   const tryLogin = () => {
-    const v = (document.getElementById('cpfInput') as HTMLInputElement)?.value.replace(/\D/g, '');
+    const cpfInput = document.getElementById('cpfInput') as HTMLInputElement;
+    const v = cpfInput?.value.replace(/\D/g, '') || '';
     if (ADMIN_CPFS.includes(v)) {
       setIsAdmin(true);
     } else {
@@ -238,38 +92,6 @@ export default function Rifa() {
   // Logout
   const logout = () => {
     setIsAdmin(false);
-  };
-
-  // Draw
-  const draw = () => {
-    const confirmed = Object.entries(data)
-      .filter(([, v]) => v && v.status === 'confirmed')
-      .map(([k]) => parseInt(k));
-    if (!confirmed.length) {
-      alert('Nenhum número confirmado ainda!');
-      return;
-    }
-    setDrawBtnDisabled(true);
-    setShowResult(true);
-    setWinName('');
-    let count = 0;
-    const iv = setInterval(() => {
-      const r = confirmed[Math.floor(Math.random() * confirmed.length)];
-      setWinNum(r.toString());
-      count++;
-      if (count >= 24) {
-        clearInterval(iv);
-        const w = confirmed[Math.floor(Math.random() * confirmed.length)];
-        setWinNum(w.toString());
-        setWinName('🎉 ' + data[w].name);
-        setDrawBtnDisabled(false);
-      }
-    }, 78);
-  };
-
-  // Filter grid
-  const filterGrid = () => {
-    // This will be handled in the render loop
   };
 
   // Render cells
@@ -329,11 +151,23 @@ export default function Rifa() {
 
           <div className="login-field">
             <label>Usuário</label>
-            <input type="text" id="loginUser" placeholder="usuário" autoComplete="username" />
+            <input 
+              ref={userInputRef}
+              type="text" 
+              placeholder="isabele" 
+              autoComplete="username"
+              onKeyPress={(e) => e.key === 'Enter' && doLogin()}
+            />
           </div>
           <div className="login-field">
             <label>Senha</label>
-            <input type="password" id="loginPass" placeholder="••••••" autoComplete="current-password" />
+            <input 
+              ref={passInputRef}
+              type="password" 
+              placeholder="pablo123" 
+              autoComplete="current-password"
+              onKeyPress={(e) => e.key === 'Enter' && doLogin()}
+            />
           </div>
 
           <button className="login-btn-main" onClick={doLogin}>
@@ -384,28 +218,25 @@ export default function Rifa() {
           <div id="adminPanel">
             <h3>🎲 Painel do Organizador</h3>
             <div className="admin-btns">
-              <button className="draw-btn" onClick={draw} disabled={drawBtnDisabled}>
-                ✨ Sortear número
-              </button>
               <button className="logout-btn" onClick={logout}>
                 🚪 Sair
               </button>
             </div>
-            {showResult && (
-              <div id="resultBox">
-                <span className="win-num">{winNum}</span>
-                <div className="win-name">{winName}</div>
-              </div>
-            )}
           </div>
         )}
 
         <div id="loginBar">
-          <input type="password" id="cpfInput" placeholder="CPF do organizador" maxLength={11} inputMode="numeric" />
+          <input 
+            type="password" 
+            id="cpfInput" 
+            placeholder="CPF do organizador" 
+            maxLength={11} 
+            inputMode="numeric" 
+          />
           <button className="login-btn" onClick={tryLogin}>
             Entrar como Admin
           </button>
-          {isAdmin && <span className="admin-badge">👑 Admin</span>}
+          {isAdmin && <span className="admin-badge show">👑 Admin</span>}
         </div>
 
         <div className="pix-tip">
@@ -432,7 +263,7 @@ export default function Rifa() {
             <span className="label">Selecionados:</span>
             <span className="badge">{selected.length}</span>
             <span className="nums-list">{selected.sort((a, b) => a - b).join(', ')}</span>
-            <button className="btn btn-gold" onClick={openModal}>
+            <button className="btn btn-gold" onClick={() => alert('Funcionalidade de reserva em desenvolvimento')}>
               Reservar todos ✓
             </button>
             <button className="btn btn-cancel" onClick={clearSelection}>
@@ -458,8 +289,6 @@ export default function Rifa() {
 
         <div className="grid">{renderCells()}</div>
       </main>
-
-      {/* Modals would go here */}
     </div>
   );
 }
